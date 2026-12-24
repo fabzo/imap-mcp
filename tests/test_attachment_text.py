@@ -39,22 +39,46 @@ def test_read_attachment(config, monkeypatch):
         server.read_attachment("off", "1", 0, "INBOX")
 
 
-def test_pdf_extraction_command_is_local_and_bounded(monkeypatch):
-    monkeypatch.setattr(attachment_text.shutil, "which", lambda _: "/usr/bin/pdftotext")
+def test_pdf_extraction_command_is_local_and_bounded(monkeypatch, tmp_path):
+    import sys
 
-    def run(args, **kwargs):
-        assert args[0] == "/usr/bin/pdftotext"
-        assert args[-2:] == ["-", "-"]
-        assert kwargs["timeout"] == attachment_text.PDF_TIMEOUT
-        assert kwargs["input"] == b"%PDF-1.7 synthetic"
-        assert "IMAP_MCP_HTTP_TOKEN" not in kwargs["env"]
-        return SimpleNamespace(stdout=b"synthetic pdf result")
-
-    monkeypatch.setattr(attachment_text.subprocess, "run", run)
+    parser = tmp_path / "synthetic-pdftotext"
+    parser.write_text(
+        f"#!{sys.executable}\n"
+        + """
+import os, sys
+assert sys.argv[-2:] == ["-", "-"]
+assert sys.stdin.buffer.read() == b"%PDF-1.7 synthetic"
+assert "IMAP_MCP_HTTP_TOKEN" not in os.environ
+assert "ALPHA_PW" not in os.environ
+print("synthetic pdf result", end="")
+"""
+    )
+    parser.chmod(0o700)
+    monkeypatch.setenv("IMAP_MCP_HTTP_TOKEN", "synthetic-secret")
+    monkeypatch.setenv("ALPHA_PW", "synthetic-password")
+    monkeypatch.setattr(attachment_text.shutil, "which", lambda _: str(parser))
     assert (
         attachment_text.extract_text(b"%PDF-1.7 synthetic", "application/pdf")["text"]
         == "synthetic pdf result"
     )
+
+
+def test_pdf_output_and_timeout_limits(monkeypatch, tmp_path):
+    import sys
+
+    parser = tmp_path / "synthetic-pdftotext"
+    parser.write_text(f"#!{sys.executable}\nprint('x' * 1000000)\n")
+    parser.chmod(0o700)
+    monkeypatch.setattr(attachment_text.shutil, "which", lambda _: str(parser))
+    monkeypatch.setattr(attachment_text, "MAX_PDF_OUTPUT", 128)
+    result = attachment_text.extract_text(b"%PDF-1.7 synthetic", "application/pdf")
+    assert result["truncated"] and len(result["text"]) == 128
+    parser.write_text(f"#!{sys.executable}\nimport time; time.sleep(20)\n")
+    parser.chmod(0o700)
+    monkeypatch.setattr(attachment_text, "PDF_TIMEOUT", 0.1)
+    with pytest.raises(ValueError, match="timed out"):
+        attachment_text.extract_text(b"%PDF-1.7 synthetic", "application/pdf")
 
 
 def test_attachment_retrieval_refuses_oversized_message(config, monkeypatch):
