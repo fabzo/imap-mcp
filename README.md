@@ -388,3 +388,24 @@ The registry rejects hostnames and non-loopback addresses in this mode.
 `security = "tls"` is the default (port 993, certificate verification enabled);
 `security = "starttls"` uses verified STARTTLS (default port 143).
 A local plaintext service must not be forwarded to a network interface.
+
+### Original attachment bytes over MCP
+
+`get_attachment(account, id, index, folder)` returns the original decoded bytes
+of one attachment, unchanged, in an MCP embedded binary resource (a base64
+`blob` field on the protocol, not pasted into model-readable text or structured
+JSON). A small metadata result gives a sanitized filename, the sender-declared
+content type, size, SHA-256, and the resource identifier. This works over both
+stdio and authenticated Streamable HTTP, and does not create a file on the
+server. The identified resource is embedded, not a local or public download URL.
+The resource is served as opaque `application/octet-stream` bytes, even if the
+sender declares an active HTML or script MIME type; treat all attachments as
+untrusted and never execute them automatically. The 25 MiB advertised message
+wire-size preflight and 5 MiB decoded attachment limit are enforced. No
+attachment contents are written to the optional audit log. Use `read_attachment`
+if only text extraction is needed.
+
+A client supporting standard binary MCP resource blocks can save these bytes as
+a file. Some clients, including particular ChatGPT surfaces, may not support
+saving embedded binary results as downloadable chat attachments. This tool
+does not assume such UI support or fabricate a download URL.

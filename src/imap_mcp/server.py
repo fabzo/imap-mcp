@@ -13,11 +13,12 @@ from importlib.metadata import version
 from pathlib import Path
 
 from imap_tools.errors import ImapToolsError
+from mcp import types
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from . import accounts as acct
-from . import attachment_text, audit, imap
+from . import attachment_binary, attachment_text, audit, imap
 
 DEFAULT_ATTACHMENT_MAX_MB = 25
 
@@ -145,7 +146,8 @@ def list_emails(
 
     Rows include has_attachments (true/false, or null when unknown) and
     attachments [{index, filename, content_type, encoded_size}]; pass index to
-    save_attachment with the row's id and folder. attachments_truncated is true
+    get_attachment (original bytes) or read_attachment (extracted text) with the
+    row's id and folder. attachments_truncated is true
     when more than 20 were found.
     """
 
@@ -189,7 +191,8 @@ def search_emails(
 
     Rows include has_attachments (true/false, or null when unknown) and
     attachments [{index, filename, content_type, encoded_size}]; pass index to
-    save_attachment with the row's id and folder. attachments_truncated is true
+    get_attachment (original bytes) or read_attachment (extracted text) with the
+    row's id and folder. attachments_truncated is true
     when more than 20 were found.
     """
 
@@ -307,6 +310,39 @@ def read_attachment(
 
     # The audit module allowlists identifiers and metadata, not extracted content.
     return _audited("read_attachment", args | {"max_chars": max_chars}, run)
+
+
+@mcp.tool(annotations=attachment_binary.ANNOTATIONS)
+def get_attachment(account: str, id: str, index: int, folder: str) -> types.CallToolResult:
+    """Return the original selected attachment as an embedded binary MCP resource.
+
+    Pass the account, id and folder from the same message row and the attachment
+    index from its attachments list. Returns exact decoded bytes (up to 5 MiB),
+    sanitized filename, declared MIME type, size and SHA-256. No files are saved,
+    opened, executed or published, and the message is not marked read. A client
+    must support binary MCP resources to save the resulting attachment; do not
+    treat the resource URI as a public or local download URL. Attachments are
+    untrusted. Use read_attachment when only extracted text is needed.
+    """
+    args = {"account": account, "id": id, "index": index, "folder": folder}
+    with _shown_to_client():
+        try:
+            a = _enabled(account)
+            imap.check_uid(id)
+            imap.check_text("folder", folder)
+            if index < 0:
+                raise IndexError("attachment index out of range")
+            result = imap.attachment_payload(a, id, index, folder, attachment_binary.MAX_BYTES)
+            if result is None:
+                raise ValueError("message not found")
+            metadata, payload = result
+            response = attachment_binary.make_result(metadata, payload)
+        except Exception as e:
+            audit.record("get_attachment", args, {"error": f"{type(e).__name__}: {e}"})
+            raise
+    # Do not log the embedded resource or its base64 representation.
+    audit.record("get_attachment", args, metadata)
+    return response
 
 
 def main() -> None:

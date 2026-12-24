@@ -175,6 +175,7 @@ def test_all_tools_registered():
         "get_email",
         "save_attachment",
         "read_attachment",
+        "get_attachment",
     }
 
 

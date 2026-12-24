@@ -57,6 +57,7 @@ def build_http_app(token: str) -> ASGIApp:
         server.read_attachment,
     ):
         remote.add_tool(tool)
+    remote.add_tool(server.get_attachment, annotations=server.attachment_binary.ANNOTATIONS)
     app = remote.streamable_http_app(
         stateless_http=True,
         json_response=True,

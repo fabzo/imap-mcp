@@ -56,6 +56,7 @@ def test_http_tool_allowlist_and_global_search(config, monkeypatch):
             "search_emails",
             "get_email",
             "read_attachment",
+            "get_attachment",
         }
         result = call(
             client,
