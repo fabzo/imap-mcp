@@ -49,6 +49,15 @@ class Account:
     port: int
     password_env: str
     enabled: bool
+    security: str = "tls"
+
+    def __post_init__(self) -> None:
+        if self.security not in {"tls", "starttls", "loopback"}:
+            raise ValueError("security must be tls, starttls, or loopback")
+        if self.security == "loopback" and self.host not in ("127.0.0.1", "::1"):
+            raise ValueError("unencrypted IMAP requires a numeric loopback address")
+        if not 1 <= self.port <= 65535:
+            raise ValueError("invalid IMAP port")
 
     def password(self) -> str | None:
         """Password from the named env var, or None if unset/empty."""
@@ -72,14 +81,16 @@ def _load() -> dict[str, Account]:
         raw = tomllib.load(fh)
     out: dict[str, Account] = {}
     for a in raw.get("account", []):
+        security = a.get("security", "tls")
         acct = Account(
             key=a["key"],
             label=a.get("label", a["email"]),
             email=a["email"],
             host=a["host"],
-            port=int(a.get("port", 993)),
+            port=int(a.get("port", 993 if security == "tls" else 143)),
             password_env=a["password_env"],
             enabled=bool(a.get("enabled", True)),
+            security=security,
         )
         out[acct.key] = acct
     return out

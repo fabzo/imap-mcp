@@ -132,3 +132,17 @@ def test_missing_override_says_which_variable(monkeypatch, tmp_path):
             accounts.all_accounts()
     finally:
         accounts._load.cache_clear()
+
+
+def test_local_plaintext_restricted_to_numeric_loopback(config):
+    from dataclasses import replace
+
+    acct = accounts.get_account("alpha")
+    assert acct.security == "tls"
+    for host in ("imap.example.com", "localhost.example.com", "localhost", "0.0.0.0"):
+        with pytest.raises(ValueError, match="numeric loopback"):
+            replace(acct, security="loopback", host=host)
+    assert replace(acct, security="loopback", host="127.0.0.1").security == "loopback"
+    assert replace(acct, security="starttls").security == "starttls"
+    with pytest.raises(ValueError, match="security"):
+        replace(acct, security="unknown")

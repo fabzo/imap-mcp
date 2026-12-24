@@ -1263,3 +1263,23 @@ def test_get_email_converts_html_only_body(config, monkeypatch):
     ]
     msg = imap.fetch_one(accounts.get_account("alpha"), "42", "INBOX")
     assert msg["body"] == "Invoice\n\nTotal: 5"
+
+
+def test_loopback_connection_still_selects_read_only(config, monkeypatch):
+    from dataclasses import replace
+
+    monkeypatch.setenv("ALPHA_PW", "synthetic")
+    acct = replace(accounts.get_account("alpha"), security="loopback", host="127.0.0.1")
+    called = []
+
+    def make_box(*args, **kwargs):
+        called.append((args, kwargs))
+        return FakeMailBox(*args, **kwargs)
+
+    monkeypatch.setattr(imap, "MailBoxUnencrypted", make_box)
+    with imap.open_box(acct):
+        pass
+    assert called[0][0] == ("127.0.0.1",)
+    assert "ssl_context" not in called[0][1]
+    assert FakeMailBox.instances[-1].folder.selected == [("INBOX", True)]
+    assert FakeMailBox.instances[-1].logged_out

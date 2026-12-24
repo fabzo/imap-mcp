@@ -381,3 +381,10 @@ queries; store them outside the repository and restrict access.
 Only synthetic fixtures belong in this repository. Do not commit credentials,
 tokens, private email addresses, mail data, audit logs, certificates, or
 deployment-specific configuration. The sample config uses placeholders.
+
+For an archive that listens **only on the same machine's numeric loopback
+address**, an account can opt in to `security = "loopback"` (default port 143).
+The registry rejects hostnames and non-loopback addresses in this mode.
+`security = "tls"` is the default (port 993, certificate verification enabled);
+`security = "starttls"` uses verified STARTTLS (default port 143).
+A local plaintext service must not be forwarded to a network interface.

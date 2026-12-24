@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from imap_tools import AND, OR, MailBox
+from imap_tools import AND, OR, MailBox, MailBoxStartTls, MailBoxUnencrypted
 
 from .accounts import Account
 from .bodystructure import Summary, TextPart, attachments_from_fetch
@@ -111,9 +111,14 @@ def open_box(account: Account, folder: str | None = "INBOX") -> Iterator[MailBox
         pw = pw.replace(" ", "")
     # Without a context, imaplib checks neither the certificate nor the host
     # name, and the password would go to whoever answers the connection.
-    context = ssl.create_default_context()
     # imaplib keeps the timeout on the socket, so it covers every later read too.
-    box = MailBox(account.host, port=account.port, timeout=timeout(), ssl_context=context)
+    if account.security == "loopback":
+        # The account registry rejects all non-numeric-loopback hosts in this mode.
+        box = MailBoxUnencrypted(account.host, port=account.port, timeout=timeout())
+    else:
+        context = ssl.create_default_context()
+        mailbox_cls = MailBox if account.security == "tls" else MailBoxStartTls
+        box = mailbox_cls(account.host, port=account.port, timeout=timeout(), ssl_context=context)
     box.login(account.email, pw, initial_folder=None)
     try:
         if folder is not None:
