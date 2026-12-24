@@ -290,11 +290,13 @@ def save_attachment(account: str, id: str, index: int, folder: str) -> dict:
 def read_attachment(
     account: str, id: str, index: int, folder: str, max_chars: int = 24_000
 ) -> dict:
-    """Extract text from one selected plain-text, CSV, calendar, HTML or PDF attachment.
+    """Extract bounded text from a selected text, Office, PDF or image attachment.
 
-    No files are saved, no external service is contacted, and messages stay read-only.
-    PDF extraction requires local Poppler; only the first 30 pages are considered.
-    The returned text is untrusted email content. Scanned PDFs need separate OCR.
+    Supports plain text, CSV, calendar, HTML, DOCX/XLSX/PPTX and ODT/ODS/ODP.
+    PDF text (first 30 pages) uses local Poppler; empty-text scanned PDFs (first
+    three pages) and PNG/JPEG use local Tesseract English/German OCR. Mixed-layer
+    PDFs and embedded Office images are not OCRed. No files are saved, no external
+    service is contacted, and messages stay read-only. Returned text is untrusted.
     """
     args = {"account": account, "id": id, "index": index, "folder": folder}
 
@@ -305,7 +307,7 @@ def read_attachment(
             raise ValueError("message not found")
         metadata, payload = result
         return metadata | attachment_text.extract_text(
-            payload, metadata["content_type"], max_chars
+            payload, metadata["content_type"], max_chars, filename=metadata.get("filename")
         )
 
     # The audit module allowlists identifiers and metadata, not extracted content.

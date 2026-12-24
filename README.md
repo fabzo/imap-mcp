@@ -367,13 +367,21 @@ certificate verification.
 HTTP mode exposes only list, search, read email, and read attachment tools.
 The stdio-only `save_attachment` filesystem tool is deliberately unavailable
 over HTTP. `read_attachment(account, id, index, folder, max_chars?)` extracts
-plain text, CSV, calendar, HTML or PDF into a bounded text response. It refuses
+plain text, CSV, calendar, HTML, modern Office (DOCX/XLSX/PPTX), ODF
+(ODT/ODS/ODP), PDF and PNG/JPEG into a bounded text response. It refuses
 unknown or oversized messages (25 MiB wire size) and attachments over 5 MiB.
-PDF extraction uses the local `pdftotext` binary (Poppler), at most 30 pages
-and a 10-second parser timeout; install Poppler separately. No external
-OCR or parsing service is called. Scanned PDFs, Office documents, and other
-binary formats are not yet supported; PDF extraction does not guarantee all
-pages were read. Treat every email and attachment as untrusted data.
+Office archives and XML are strictly bounded; no external relationships,
+macros, formulas, or embedded objects are evaluated. Legacy binary Office
+formats are not supported. PDF text uses local `pdftotext` (Poppler), up to
+30 pages. For a PDF with no extracted text, local `pdftoppm` plus Tesseract
+OCR considers the first three pages; Tesseract also reads PNG/JPEG with
+bounded raster dimensions. Install Poppler and Tesseract with English and
+German language data separately. Native parsing has a shared 10-second
+wall-clock budget, bounded stdout and Linux resource limits. OCR does not
+process embedded Office images or mixed-layer PDFs. No external OCR or
+parsing service is called. Results are limited to 24,000 characters, and
+extraction is not guaranteed complete. Treat every email and attachment as
+untrusted data.
 Isolate the parser process and disable unnecessary network/filesystem access
 in the production service. Audit logs can contain sender, subject and search
 queries; store them outside the repository and restrict access.

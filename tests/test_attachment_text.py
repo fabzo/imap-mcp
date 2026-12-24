@@ -39,6 +39,34 @@ def test_read_attachment(config, monkeypatch):
         server.read_attachment("off", "1", 0, "INBOX")
 
 
+def test_read_attachment_generic_mime_uses_filename(config, monkeypatch):
+    import io
+    import zipfile
+
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            "<w:body><w:p><w:r><w:t>synthetic Office text</w:t></w:r></w:p></w:body>"
+            "</w:document>",
+        )
+    message = SimpleNamespace(
+        uid="1",
+        attachments=[
+            SimpleNamespace(
+                filename="sample.docx",
+                content_type="application/octet-stream",
+                payload=data.getvalue(),
+            )
+        ],
+    )
+    monkeypatch.setattr(imap, "_fetch_message", lambda *a, **kw: message)
+    result = server.read_attachment("alpha", "1", 0, "INBOX")
+    assert result["text"] == "synthetic Office text"
+    assert result["extraction_method"] == "office"
+
+
 def test_pdf_extraction_command_is_local_and_bounded(monkeypatch, tmp_path):
     import sys
 
