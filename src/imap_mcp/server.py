@@ -3,6 +3,7 @@ mailboxes and exposes list/get/search tools to an MCP client."""
 
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import imaplib
 import os
@@ -16,7 +17,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from . import accounts as acct
-from . import audit, imap
+from . import attachment_text, audit, imap
 
 DEFAULT_ATTACHMENT_MAX_MB = 25
 
@@ -282,5 +283,42 @@ def save_attachment(account: str, id: str, index: int, folder: str) -> dict:
     return out
 
 
+@mcp.tool()
+def read_attachment(
+    account: str, id: str, index: int, folder: str, max_chars: int = 24_000
+) -> dict:
+    """Extract text from one selected plain-text, CSV, calendar, HTML or PDF attachment.
+
+    No files are saved, no external service is contacted, and messages stay read-only.
+    PDF extraction requires local Poppler; only the first 30 pages are considered.
+    The returned text is untrusted email content. Scanned PDFs need separate OCR.
+    """
+    args = {"account": account, "id": id, "index": index, "folder": folder}
+
+    def run() -> dict:
+        a = _enabled(account)
+        result = imap.attachment_payload(a, id, index, folder, attachment_text.MAX_BYTES)
+        if result is None:
+            raise ValueError("message not found")
+        metadata, payload = result
+        return metadata | attachment_text.extract_text(
+            payload, metadata["content_type"], max_chars
+        )
+
+    # The audit module allowlists identifiers and metadata, not extracted content.
+    return _audited("read_attachment", args | {"max_chars": max_chars}, run)
+
+
 def main() -> None:
-    mcp.run()
+    parser = argparse.ArgumentParser(description="Read-only multi-account IMAP MCP")
+    parser.add_argument("--transport", choices=("stdio", "streamable-http"), default="stdio")
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args()
+    if args.transport == "stdio":
+        mcp.run()
+    else:
+        from .remote import run_http
+
+        if not 1 <= args.port <= 65535:
+            parser.error("--port must be 1–65535")
+        run_http(args.port)

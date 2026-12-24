@@ -22,3 +22,14 @@ creds/
 
 # Personal notes/scripts
 .local/
+
+# Local HTTP service configuration, secrets, and sensitive audit files
+*.local.toml
+*.local.yaml
+*.local.yml
+*.local.json
+*.pem
+*.key
+*.log
+private/
+attachments/

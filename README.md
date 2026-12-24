@@ -330,3 +330,54 @@ Thanks to the people who have made imap-mcp better:
 ## License
 
 MIT
+
+## Authenticated remote transport
+
+The original stdio mode is unchanged. For clients that use remote MCP,
+the official Python MCP SDK also supports Streamable HTTP. This fork
+provides a loopback-only, authenticated entry point:
+
+```sh
+export IMAP_MCP_ACCOUNTS=/path/outside/repository/accounts.toml
+# Supply the mailbox passwords named in accounts.toml from your secret manager.
+# Generate a new token once and save it in that same secret manager.
+export IMAP_MCP_HTTP_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+uv run --locked imap-mcp --transport streamable-http --port 8000
+```
+
+Connect to `http://127.0.0.1:8000/mcp` with
+`Authorization: Bearer <your token>`. The server refuses missing or invalid
+tokens and rejects foreign Host/Origin headers. It listens only on loopback.
+Use a trusted authenticated TLS tunnel or reverse proxy for remote access;
+the proxy must preserve the authorization header and use a local upstream
+Host header. Never expose this cleartext endpoint directly to the network.
+This is a static bearer token for a private deployment, not an OAuth server.
+
+Explicitly configure only accounts you want the agent to read. A global
+`search_emails` call searches all enabled configured accounts; use its
+optional `account` field to narrow the search. Do not configure backup-only
+accounts, even with `enabled=false`, because disabled account identifiers are
+still visible in `list_accounts`. Ideally use separate read-only IMAP
+credentials issued by the archive server, not upstream provider credentials.
+Run the process as a dedicated unprivileged user with a network allowlist
+to the archive IMAP endpoint and no access to the archive filesystem or other
+services. Local TLS should be verified using a trusted CA; do not disable
+certificate verification.
+
+HTTP mode exposes only list, search, read email, and read attachment tools.
+The stdio-only `save_attachment` filesystem tool is deliberately unavailable
+over HTTP. `read_attachment(account, id, index, folder, max_chars?)` extracts
+plain text, CSV, calendar, HTML or PDF into a bounded text response. It refuses
+unknown or oversized messages (25 MiB wire size) and attachments over 5 MiB.
+PDF extraction uses the local `pdftotext` binary (Poppler), at most 30 pages
+and a 10-second parser timeout; install Poppler separately. No external
+OCR or parsing service is called. Scanned PDFs, Office documents, and other
+binary formats are not yet supported; PDF extraction does not guarantee all
+pages were read. Treat every email and attachment as untrusted data.
+Isolate the parser process and disable unnecessary network/filesystem access
+in the production service. Audit logs can contain sender, subject and search
+queries; store them outside the repository and restrict access.
+
+Only synthetic fixtures belong in this repository. Do not commit credentials,
+tokens, private email addresses, mail data, audit logs, certificates, or
+deployment-specific configuration. The sample config uses placeholders.

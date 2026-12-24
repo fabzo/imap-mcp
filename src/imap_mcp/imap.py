@@ -432,10 +432,21 @@ def check_uid(uid: str) -> None:
         raise ValueError(f"id must be a single numeric IMAP UID, got {uid!r}")
 
 
-def _fetch_message(account: Account, uid: str, folder: str):
+def _fetch_message(account: Account, uid: str, folder: str, max_message_bytes: int | None = None):
     check_uid(uid)
     check_text("folder", folder)
     with open_box(account, folder=folder) as box:
+        if max_message_bytes is not None:
+            header = next(
+                iter(
+                    box.fetch(AND(uid=uid), mark_seen=False, headers_only=True, bulk=False, limit=1)
+                ),
+                None,
+            )
+            if header is None:
+                return None
+            if not 0 < header.size_rfc822 <= max_message_bytes:
+                raise ValueError("message size unknown or exceeds attachment retrieval limit")
         return next(iter(box.fetch(AND(uid=uid), mark_seen=False, bulk=False, limit=1)), None)
 
 
@@ -464,6 +475,33 @@ def safe_filename(name: str | None, max_len: int = 120) -> str:
         suffix = Path(base).suffix[:16]
         base = base[: max_len - len(suffix)].rstrip(" .") + suffix
     return base
+
+
+def attachment_payload(
+    account: Account, uid: str, index: int, folder: str, max_bytes: int
+) -> tuple[dict, bytes] | None:
+    """Return one attachment in memory; no filesystem writes or seen flag changes."""
+    # The current IMAP library parses a full message to get an attachment.
+    # Check its advertised wire size before downloading it.
+    m = _fetch_message(account, uid, folder, max_message_bytes=25 * 1024 * 1024)
+    if m is None:
+        return None
+    attachments = list(m.attachments)
+    if not 0 <= index < len(attachments):
+        raise IndexError("attachment index out of range")
+    att = attachments[index]
+    payload = att.payload
+    if len(payload) > max_bytes:
+        raise ValueError(f"attachment exceeds the {max_bytes}-byte extraction limit")
+    return {
+        "account": account.key,
+        "folder": folder,
+        "id": m.uid,
+        "index": index,
+        "filename": att.filename,
+        "content_type": att.content_type,
+        "size": len(payload),
+    }, payload
 
 
 def save_attachment(
